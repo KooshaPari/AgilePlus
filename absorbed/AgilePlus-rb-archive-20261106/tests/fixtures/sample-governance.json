@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "transition": "implementing -> validated",
+      "required_evidence": ["FR-001", "FR-002"],
+      "policy_refs": [1, 2]
+    },
+    {
+      "transition": "validated -> shipped",
+      "required_evidence": ["FR-001"],
+      "policy_refs": [3]
+    }
+  ]
+}

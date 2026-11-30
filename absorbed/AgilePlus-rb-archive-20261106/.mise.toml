@@ -1,0 +1,34 @@
+[tools]
+rust = "latest"
+node = "22"
+bun = "latest"
+python = "3.12"
+cargo-mutants = "latest"
+
+[env]
+AGILEPLUS_ENV = "development"
+RUST_LOG = "info,agileplus=debug"
+
+[tasks.lint]
+description = "Run the Rust linter"
+run = "cargo clippy --workspace -- -D warnings"  # match CI bar; --all-targets test/bench clippy debt deferred (audit D)
+
+[tasks.test]
+description = "Run the Rust test suite"
+run = "cargo test --workspace"
+
+[tasks.audit]
+description = "Run the Rust security audit"
+run = "cargo audit"
+
+[tasks.depcheck]
+description = "Check for unused Rust dependencies"
+run = "cargo machete"
+
+[tasks.build]
+description = "Build release binaries"
+run = "cargo build --release"
+
+[tasks.memory]
+description = "Run memory profiling tests with dhat heap profiler on agileplus-domain"
+run = "cargo test --features dhat-heap --manifest-path crates/agileplus-domain/Cargo.toml -- -Z unstable-options --report-time"
