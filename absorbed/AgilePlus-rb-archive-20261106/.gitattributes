@@ -47,3 +47,10 @@ uv.lock        -diff
 .github/        export-ignore
 .vscode/        export-ignore
 tests/          export-ignore
+
+# Byte-fidelity: these absorbed files are CRLF in the source archive; store the
+# exact bytes instead of the repo-wide `* text=auto eol=lf` normalisation.
+crates/clap-ext/LICENSE        -text
+crates/clap-ext/LICENSE-MIT    -text
+crates/clap-ext/LICENSE-APACHE -text
+crates/clap-ext/.gitignore     -text
