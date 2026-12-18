@@ -8,7 +8,7 @@ permissions:
 
 jobs:
     call-sbom-refresh:
-        uses: KooshaPari/PhenoShared/.github/workflows/sbom-monthly.yml@64ee33849233e7068160216ceb0db9d50c6536c4
+        uses: KooshaPari/PhenoShared/.github/workflows/sbom-monthly.yml@b40aecec548c0078d2f61ad022e4c2c8a4e439a0
         with:
             repo_path: "."
             build_system: "rust"
