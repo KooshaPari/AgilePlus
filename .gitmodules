@@ -1,1 +1,6 @@
-
+# Absorbed vendored snapshot trees under absorbed/ (including
+# absorbed/AgilePlus-rb-archive-20261106/DINOForge-UnityDoorstop and
+# absorbed/AgilePlus-rb-archive-20261106/Dino) are vendored content, not
+# git submodules. They have no .gitmodules entries and no remote source.
+#
+# do not add submodule entries for absorbed snapshots here
