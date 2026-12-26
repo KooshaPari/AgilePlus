@@ -1,1 +1,13 @@
-
+# Absorbed snapshot placeholder gitlinks previously existed at:
+#   absorbed/AgilePlus-rb-archive-20261106/DINOForge-UnityDoorstop
+#   absorbed/AgilePlus-rb-archive-20261106/Dino
+# They were mode-160000 index entries with no .gitmodules mapping and no
+# checked-out source tree, so git submodule status/foreach failed during
+# actions/checkout cleanup. They have been removed from the index; this file
+# intentionally registers no submodules.
+#
+# Upstream projects are tracked separately at:
+#   https://github.com/KooshaPari/Dino
+#   https://github.com/KooshaPari/DINOForge-UnityDoorstop
+# To reintegrate them, add explicit [submodule "..."] entries with paths and
+# URLs rather than restoring unmapped gitlinks.
