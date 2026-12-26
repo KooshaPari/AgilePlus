@@ -212,7 +212,7 @@ jobs:
                   echo "reason=$REASON" >> "$GITHUB_OUTPUT"
             - name: Comment on PR
               if: ${{ github.event.pull_request }}
-              uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # @v3
+              uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # @v3
               with:
                   header: green-button
                   message: |
