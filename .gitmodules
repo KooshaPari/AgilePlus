@@ -11,3 +11,5 @@
 #   https://github.com/KooshaPari/DINOForge-UnityDoorstop
 # To reintegrate them, add explicit [submodule "..."] entries with paths and
 # URLs rather than restoring unmapped gitlinks.
+
+# Placeholder gitlinks were removed, not replaced with in-tree vendored copies.
