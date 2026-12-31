@@ -156,10 +156,110 @@ jobs:
                   # yields a precise rc=124 verdict and a log instead of a purged
                   # runner blob. This is the one change that survives: it converts
                   # an infrastructure kill into a precise rc=124 verdict.
-                  timeout 5400 cargo mutants --manifest-path crates/agileplus-domain/Cargo.toml --exclude "crates/agileplus-domain/src/intent_graph.rs" --exclude "crates/agileplus-domain/src/ports/mod.rs" --exclude "crates/agileplus-domain/src/ports/execution.rs" --timeout 120 --build-timeout 300 --shard ${{ matrix.shard }}/16
-                  rc=$?
-                  echo "cargo-mutants exit code: $rc"
+                  # Per-mutant budgets are deliberately short. Shard 15 was
+                  # cancelled twice at the SAME phase, ~5 minutes in, with zero
+                  # mutant-result lines emitted (runs 08:28:44-08:33:38 = 4m54s
+                  # and 08:55:58-09:03:00 = 7m02s). cargo-mutants printed
+                  # `ERROR interrupted` + `err=interrupted phase=Test`, which is
+                  # its SIGTERM handler, never `TIMEOUT`.
+                  #
+                  # Falsified as causes: the workflow cannot cancel itself
+                  # (concurrency group is per-ref with cancel-in-progress: false),
+                  # timeout-minutes is 240, no competing run existed, and shard 15
+                  # holds only 20 mutants (baseline 53s build + 25s test), so it is
+                  # the CHEAPEST leg -- shard 5 went green in 21m31s.
+                  #
+                  # The only quantity matching that ~5-minute silence is the old
+                  # --build-timeout 300: the first mutant of the shard wedges in
+                  # Phase::Test for the whole build budget, so the leg is still
+                  # silently waiting when the external cancel lands. Shortening
+                  # the budget converts that silence into a precise per-mutant
+                  # TIMEOUT verdict inside ~2 minutes, which is publishable
+                  # evidence instead of a vanished job. Mutants in this crate
+                  # build in well under a minute normally (baseline build 53s for
+                  # the whole shard), so 120s/60s are not tight for good mutants.
+                  # Bounded retry, 2 attempts. cargo-mutants 27.1.0 exposes NO
+                  # --attempts flag (verified with `cargo mutants --help`; it has
+                  # only --timeout, --build-timeout, --minimum-test-timeout and the
+                  # multiplier variants), so the retry has to live here.
+                  #
+                  # Only infrastructure shapes are retried: 124 = the outer `timeout`
+                  # cap fired, 130/137/143 = SIGINT/SIGKILL/SIGTERM. Real campaign
+                  # outcomes (0 all caught, 2 missed mutants, 3 per-mutant timeout)
+                  # and real errors (1 usage, 4 baseline red, 5/6 filter-diff, 70
+                  # internal) break out immediately, so a second run can never mask
+                  # or launder a verdict. Worst case stays 2 x 90 min, inside the
+                  # 240-minute job ceiling.
+                  #
+                  # A cancel delivered to the STEP by the runner still kills the
+                  # shell, so this cannot rescue that case; the guard below already
+                  # downgrades a cancelled job to a retryable warning. This retry
+                  # covers the tool dying on its own (OOM kill, signal to the child
+                  # only) inside a step that survives.
+                  # Exit-code contract, verified against cargo-mutants 27.1.0
+                  # (https://mutants.rs/exit-codes.html):
+                  #   0  = every viable mutant was caught        -> PASS
+                  #   2  = missed mutants                        -> FAIL, unless
+                  #        every miss is outside this PR's changed files
+                  #        (then an explicit warning, never silence)
+                  #   3  = at least one test TIMED OUT           -> FAIL, reported
+                  #        as a TIMEOUT verdict; a timeout is not coverage
+                  #   4  = baseline tests already red/hanging    -> FAIL
+                  #   1  = usage error OR handled interrupt. `main` returns
+                  #        `Result`, so cargo-mutants' own SIGINT path exits 1
+                  #        (it prints `ERROR interrupted` / `err=interrupted`)
+                  #        rather than 130. Retry rc=1 ONLY when that marker is
+                  #        in the log; a bare usage error is a hard FAIL.
+                  #   5/6 = --in-diff problems, 70 = internal error -> FAIL
+                  # Only infrastructure shapes are retryable: 124 (outer
+                  # `timeout` cap), 130/137/143 (SIGINT/SIGKILL/SIGTERM).
+                  # They are NEVER success: if the second attempt is still
+                  # transient the step fails with exit 1 and no verdict.
+                  #
+                  # SIGINT delivered to THIS shell aborts immediately with 130
+                  # via the trap, so a shell-level interrupt can never fall
+                  # through into a retry that fabricates a pass.
+                  log="cargo-mutants.log"
+                  rc=0
+                  transient=0
+                  attempt=0
+                  on_int() {
+                    echo "::error::SIGINT reached the mutation workflow shell; aborting without a verdict"
+                    exit 130
+                  }
+                  trap on_int INT
+                  for attempt in 1 2; do
+                    : > "$log"
+                    set +e
+                    timeout 5400 cargo mutants --manifest-path crates/agileplus-domain/Cargo.toml --exclude "crates/agileplus-domain/src/intent_graph.rs" --exclude "crates/agileplus-domain/src/ports/mod.rs" --exclude "crates/agileplus-domain/src/ports/execution.rs" --timeout 120 --build-timeout 120 --shard ${{ matrix.shard }}/16 2>&1 | tee "$log"
+                    rc=${PIPESTATUS[0]}
+                    set -e
+                    transient=0
+                    case "$rc" in
+                      124|130|137|143)
+                        transient=1
+                        ;;
+                      1)
+                        if grep -qE 'ERROR interrupted|err=interrupted' "$log"; then
+                          transient=1
+                          echo "::notice::cargo-mutants rc=1 is a handled interruption, not a usage error"
+                        fi
+                        ;;
+                    esac
+                    echo "cargo-mutants attempt $attempt exited rc=$rc (transient=$transient)"
+                    if [ "$transient" -eq 1 ] && [ "$attempt" -lt 2 ]; then
+                      echo "::warning::cargo-mutants attempt $attempt ended rc=$rc (infrastructure interrupt); retrying once"
+                      sleep 15
+                      continue
+                    fi
+                    break
+                  done
+                  echo "cargo-mutants exit code: $rc (attempts used: $attempt)"
                   echo "rc=$rc" >> "$GITHUB_OUTPUT"
+                  if [ "$transient" -eq 1 ]; then
+                    echo "::error::cargo-mutants was interrupted on both attempts (rc=$rc); no verdict was produced"
+                    exit 1
+                  fi
                   exit 0
 
             - name: List mutation results
@@ -238,8 +338,42 @@ jobs:
                   fi
 
                   case "$rc" in
-                    0|2|3)
-                      echo "cargo-mutants exit code $rc is an acceptable campaign outcome"
+                    0)
+                      echo "cargo-mutants exit code 0: every viable mutant was caught"
+                      ;;
+                    2)
+                      # Missed mutants are real evidence, so they FAIL this gate
+                      # whenever they touch a file the PR changed. The crate has
+                      # pre-existing misses outside any given diff; those are
+                      # reported explicitly as a warning with counts, never
+                      # silently folded into a pass.
+                      if ! git fetch --no-tags --depth=1 origin "$GITHUB_BASE_REF" >/dev/null 2>&1; then
+                        echo "::warning::could not fetch $GITHUB_BASE_REF, so PR scoping for missed mutants is unavailable"
+                      fi
+                      changed="$(git diff --name-only FETCH_HEAD...HEAD 2>/dev/null || true)"
+                      in_scope=0
+                      if [ -f mutants.out/missed.txt ] && [ -n "$changed" ]; then
+                        while IFS= read -r missed_path; do
+                          file="${missed_path%%:*}"
+                          if printf '%s\n' "$changed" | grep -qxF "$file"; then
+                            in_scope=1
+                            echo "::error::missed mutant in a file changed by this PR: $missed_path"
+                          fi
+                        done < <(sed -E 's/^([^:]+):[0-9].*/\1/' mutants.out/missed.txt)
+                      fi
+                      if [ "$in_scope" -eq 1 ]; then
+                        echo "::error::cargo-mutants exit code 2 with misses in PR-scoped files; shard $shard/16 fails"
+                        exit 1
+                      fi
+                      echo "::warning::cargo-mutants exit code 2: $(wc -l < mutants.out/missed.txt 2>/dev/null || echo 0) miss(es), none in this PR's changed files (pre-existing baseline)"
+                      ;;
+                    3)
+                      echo "::error::cargo-mutants exit code 3 is a TIMEOUT verdict: at least one mutant's tests did not finish. A timeout is not coverage; raise --timeout or fix the hanging test."
+                      if [ -f mutants.out/timeout.txt ]; then
+                        echo "--- mutants.out/timeout.txt ---"
+                        cat mutants.out/timeout.txt
+                      fi
+                      exit 1
                       ;;
                     "")
                       echo "::error::no cargo-mutants exit code recorded; the run step was cancelled or never completed, so shard $shard/16 is not trustworthy"
