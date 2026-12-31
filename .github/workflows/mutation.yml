@@ -97,6 +97,10 @@ jobs:
                 shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
         steps:
             - uses: actions/checkout@v7
+              with:
+                # Full history is needed by the guard below to compute the
+                # merge base for PR-scoped missed-mutant checks.
+                fetch-depth: 0
 
             - name: Install Rust (stable)
               uses: dtolnay/rust-toolchain@stable
@@ -347,10 +351,16 @@ jobs:
                       # pre-existing misses outside any given diff; those are
                       # reported explicitly as a warning with counts, never
                       # silently folded into a pass.
-                      if ! git fetch --no-tags --depth=1 origin "$GITHUB_BASE_REF" >/dev/null 2>&1; then
-                        echo "::warning::could not fetch $GITHUB_BASE_REF, so PR scoping for missed mutants is unavailable"
+                      if [ -n "${GITHUB_BASE_REF:-}" ]; then
+                        git fetch --no-tags origin "$GITHUB_BASE_REF" || {
+                          echo "::error::could not fetch $GITHUB_BASE_REF; refusing to pass a missed-mutant gate without PR scoping"
+                          exit 1
+                        }
                       fi
-                      changed="$(git diff --name-only FETCH_HEAD...HEAD 2>/dev/null || true)"
+                      changed="$(git diff --name-only "origin/$GITHUB_BASE_REF...HEAD")" || {
+                        echo "::error::could not compute the PR diff against origin/$GITHUB_BASE_REF; refusing to pass without PR scoping"
+                        exit 1
+                      }
                       in_scope=0
                       if [ -f mutants.out/missed.txt ] && [ -n "$changed" ]; then
                         while IFS= read -r missed_path; do
