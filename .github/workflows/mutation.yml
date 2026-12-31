@@ -351,12 +351,14 @@ jobs:
                       # pre-existing misses outside any given diff; those are
                       # reported explicitly as a warning with counts, never
                       # silently folded into a pass.
-                      if [ -n "${GITHUB_BASE_REF:-}" ]; then
-                        git fetch --no-tags origin "$GITHUB_BASE_REF" || {
-                          echo "::error::could not fetch $GITHUB_BASE_REF; refusing to pass a missed-mutant gate without PR scoping"
-                          exit 1
-                        }
+                      if [ -z "${GITHUB_BASE_REF:-}" ]; then
+                        echo "::error::GITHUB_BASE_REF is unset outside pull_request events; refusing to pass a missed-mutant gate without PR scoping"
+                        exit 1
                       fi
+                      git fetch --no-tags origin "$GITHUB_BASE_REF" || {
+                        echo "::error::could not fetch $GITHUB_BASE_REF; refusing to pass a missed-mutant gate without PR scoping"
+                        exit 1
+                      }
                       changed="$(git diff --name-only "origin/$GITHUB_BASE_REF...HEAD")" || {
                         echo "::error::could not compute the PR diff against origin/$GITHUB_BASE_REF; refusing to pass without PR scoping"
                         exit 1
@@ -364,6 +366,11 @@ jobs:
                       in_scope=0
                       if [ -f mutants.out/missed.txt ] && [ -n "$changed" ]; then
                         while IFS= read -r missed_path; do
+                          # cargo-mutants missed.txt format: path:line:<mutant description>
+                          if ! printf '%s' "$missed_path" | grep -qE '^[^:]+:[0-9]+:'; then
+                            echo "::error::unexpected missed.txt line format: $missed_path"
+                            exit 1
+                          fi
                           file="${missed_path%%:*}"
                           if printf '%s\n' "$changed" | grep -qxF "$file"; then
                             in_scope=1
