@@ -16,7 +16,7 @@ agileplus-domain = { version = "0.2.4", path = "../agileplus-domain" }
 agileplus-triage = { version = "0.2.4", path = "../agileplus-triage" }
 anyhow.workspace = true
 async-trait = "0.1"
-git2 = { version = "0.21", features = ["vendored-libgit2"] }
+git2 = { version = "0.22", features = ["vendored-libgit2"] }
 gix = { version = "0.91", default-features = false, features = [
   "worktree-stream",
   "revision",
